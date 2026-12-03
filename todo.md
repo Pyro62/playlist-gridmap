@@ -1,15 +1,11 @@
 # TODO
 
-- Work with umap to turn vectors into data points. For global i think two methods, one where it streams the whole db in to get a huge set of data points, and a second where it uses the transform to add a small amount of data.
+Scope: preview-only embeddings, playlist links only (no Spotify OAuth, no yt-dlp full tracks).
 
-- Work with spotify api to take a playlist link and push those to track handler. Also figure out how to push a playlist to umap to get a localized playlist cluster. Likely could do this by passing the playlist, and then selecting all vectors matching isrcs again. Then feed into umap and returns an array of coords
+Flow: user dumps playlist link -> /playlist/ingest pushes tracks to Tracks table -> embed worker (embed_system/query.py) embeds previews as it goes -> status check for whether all isrcs in the playlist are embedded -> after enough are embedded, pass to umap -> return coords to frontend and display.
 
 - TLDR
-    - UMAP func using total DB embeds
-    - UMAP func using single data point compared to the db vectors
-    - UMAP func using playlist
-    - spotify playlist link compatibility, push to trackhandler
-        - Note will need endpoint for this
-        - note, somehow need to keep playlist in memory while all this happens? Don't save anything. I assume the flow will be user dumps link -> we query link and push to trackhandler to get the info and push to Tracks table -> Embed script embeds as it goes, run a check that sees whether all isrcs in playlist are embdedded or not for user status - > After all tracks embedded, pass to umap -> with data points pass to frontend and display.
-
-     
+    - Finish /playlist/display: pull preview embeddings for playlist isrcs, run UMAP (embed_system/projection.py), return coords
+    - Status endpoint: how many tracks in a playlist are embedded vs total
+    - Frontend scatter plot of the returned coords
+    - Later: global UMAP over the whole DB, and transform() to place single tracks onto it

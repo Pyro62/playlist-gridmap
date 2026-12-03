@@ -72,3 +72,24 @@ async def get_playlist_tracks(playlist_id: str):
         'total_tracks': data['total_tracks'],
         'share_url': data['share_url']
     }
+
+@router.get("/playlist/display")
+async def display_playlist(playlist_id: str): # grab all tracks in playlist, up to limit, pull embeddings from db, umap, return
+    async with AsyncSpotifyClient() as client:
+        try:    
+            playlist = await client.get_playlist(playlist_id, max_tracks=None)
+            data = playlist.to_dict()
+        except Exception as e:
+            logger.exception(f"Something went wrong with playlist {playlist_id}")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Playlist ingestion failed, Error: {str(e)}"
+            )
+        trackArr = []
+        for playlist_track in data.get('tracks') or []: # if data.get() yields none then iterate through empty
+            track = playlist_track.get('track')
+            if not track:
+                continue
+            trackArr.append(track.get('uri'))
+    
+        

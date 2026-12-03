@@ -3,7 +3,6 @@ import { useState } from 'react'
 function App() {
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
-  const [token, setToken] = useState(localStorage.getItem('token'))
   const [playlistUrl, setPlaylistUrl] = useState('')
   const [ingestResult, setIngestResult] = useState(null)
   const [ingesting, setIngesting] = useState(false)
@@ -39,11 +38,6 @@ function App() {
     }
   }
 
-  const logout = () => {
-    localStorage.removeItem('token')
-    setToken(null)
-  }
-
   return (
     <div style={{ padding: '12px', fontFamily: 'sans-serif', textAlign: 'center' }}>
       <h1>music gridmap</h1>
@@ -51,17 +45,6 @@ function App() {
       <button onClick={check} disabled={loading}>
         {loading ? 'Checking...' : 'Sanity Check'}
       </button>
-
-      {token ? (
-        <>
-          <p style={{ color: 'green' }}>Logged in</p>
-          <button onClick={logout}>Logout</button>
-        </>
-      ) : (
-        <button onClick={() => window.location.href = '/api/auth/login'}>
-          Login with Spotify
-        </button>
-      )}
 
       <div style={{ marginTop: '20px' }}>
         <input
