@@ -7,15 +7,11 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-import os
-from dotenv import load_dotenv
+from config import DATABASE_URL
 
-load_dotenv()
-
-router = APIRouter()
-DATABASE_URL = os.getenv("DATABASE_URL")   
+router = APIRouter()  
 BATCH_LIMIT = 500
-
+# track limit for super large playlists, so we only ingest batchlimit at a time
 
 def validate_playlist_url(playlist_url: str): # todo make validator and pass it in
     return
