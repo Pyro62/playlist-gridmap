@@ -7,20 +7,26 @@ authors = [
     { name = "PieRoe", email = "ethanluu0508@gmail.com" }
 ]
 requires-python = ">=3.12,<3.13"
+# Base: shared code (config, database, models) + the API. Installed everywhere.
 dependencies = [
     "asyncpg==0.31.0",
-    "curl-cffi>=0.16.3",
     "fastapi==0.139.0",
-    "laion-clap==1.1.7",
     "numpy>=1.26,<2.0",
     "pgvector==0.4.2",
     "python-dotenv==1.2.2",
-    "spotifyscraper[media]==3.9.2",
+    "spotifyscraper==3.9.2",
     "sqlalchemy==2.0.51",
-    "torch>=2.14.0",
-    "torchvision>=0.29.0",
     "umap-learn==0.5.12",
     "uvicorn==0.46.0",
+]
+
+[project.optional-dependencies]
+# Embed worker (embed_system/query.py) only: `uv sync --extra worker`
+worker = [
+    "laion-clap==1.1.7",
+    "spotifyscraper[media]==3.9.2",  # preview download support
+    "torch>=2.14.0",                  # laion-clap needs these but doesn't declare them
+    "torchvision>=0.29.0",
 ]
 
 [project.scripts]
@@ -32,3 +38,13 @@ build-backend = "uv_build"
 
 [tool.uv]
 package = false
+
+# CPU-only torch builds: PyPI's Linux wheels bundle multi-GB CUDA libraries the worker never uses
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
