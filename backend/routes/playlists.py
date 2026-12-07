@@ -1,10 +1,13 @@
 from fastapi import APIRouter, HTTPException, status
 from spotify_scraper import AsyncSpotifyClient
-from models import Track as TrackModel
+from models import Track as TrackModel, PreviewEmbedding
 from database import SessionLocal
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+import asyncio
 import logging
-
+import numpy as np
+from embed_system.projection import project
 logger = logging.getLogger(__name__)
 
 from config import DATABASE_URL
@@ -81,11 +84,39 @@ async def display_playlist(playlist_id: str): # grab all tracks in playlist, up 
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Playlist ingestion failed, Error: {str(e)}"
             )
-        trackArr = []
-        for playlist_track in data.get('tracks') or []: # if data.get() yields none then iterate through empty
-            track = playlist_track.get('track')
-            if not track:
-                continue
-            trackArr.append(track.get('uri'))
-    
-        
+    trackArr = []
+    for playlist_track in data.get('tracks') or []: # if data.get() yields none then iterate through empty
+        track = playlist_track.get('track')
+        if track and track.get('uri'):
+            trackArr.append(track['uri'])
+    trackArr = list(dict.fromkeys(trackArr))  # playlists can repeat a track; keep first occurrence
+
+    # only tracks the worker has already embedded come back; the rest are still pending or have no preview
+    async with SessionLocal() as db:
+        rows = (await db.execute(
+            select(TrackModel.isrc, TrackModel.name, TrackModel.artist, TrackModel.image_url, PreviewEmbedding.embedding)
+            .join(PreviewEmbedding, PreviewEmbedding.isrc == TrackModel.isrc)
+            .where(TrackModel.isrc.in_(trackArr))
+        )).all()
+
+    vectors = np.stack([np.asarray(r.embedding, dtype=np.float32) for r in rows]) if rows else np.empty((0, 512))
+    coords, method = await asyncio.to_thread(project, vectors)  # UMAP is CPU-heavy; keep the event loop free
+
+    return {
+        'name': data.get('name'),
+        'total_tracks': len(trackArr),
+        'embedded': len(rows),
+        'missing': len(trackArr) - len(rows),
+        'method': method,
+        'points': [
+            {
+                'uri': r.isrc,
+                'title': r.name,
+                'artist': r.artist,
+                'image_url': r.image_url,
+                'x': float(x),
+                'y': float(y),
+            }
+            for r, (x, y) in zip(rows, coords)
+        ],
+    }
