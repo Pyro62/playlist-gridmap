@@ -1,0 +1,15 @@
+# Used automatically for builds with -f backend/embed_system/Dockerfile (BuildKit per-Dockerfile ignore).
+# Allowlist: exclude everything, then let in only what the worker image needs.
+# Anything not listed (backend/.env, .venv, frontend/, ...) never reaches the build.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!backend/config.py
+!backend/database.py
+!backend/models.py
+!backend/music_audioset_epoch_15_esc_90.14.pt
+!backend/embed_system/
+backend/embed_system/__pycache__
+backend/embed_system/*.test.py
+backend/embed_system/Dockerfile*

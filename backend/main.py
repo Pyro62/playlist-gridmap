@@ -1,21 +1,14 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-import os
-from dotenv import load_dotenv
-from database import init_db, get_db, engine, Base
+from database import init_db, engine
 from contextlib import asynccontextmanager
-from models import User
 from sqlalchemy import text
-import requests
-import routes.auth as auth
 import routes.playlists as playlists
-load_dotenv()
-DATABASE_URL = os.getenv("DATABASE_URL")
-ENVIRONMENT = os.getenv("ENVIRONMENT")
+from config import ENVIRONMENT, setup_logging
 
-SPOTIFY_REDIRECT_URI = os.getenv("SPOTIFY_REDIRECT_URI")
-SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID")
-SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET")
+setup_logging()
+import logging
+logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -24,13 +17,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
-app.include_router(auth.router)
 app.include_router(playlists.router)
 
 origins = [
     "http://localhost:5173",
     "https://spotify-visualizer-tau.vercel.app",
-    "https://playlist-gridmap.vercel.app/"
+    "https://playlist-gridmap.vercel.app"
 ]
 
 app.add_middleware(
@@ -49,12 +41,12 @@ async def read_root():
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         db_status = "connected"
-    except Exception as e:
+    except Exception:
         db_status = 'failed:'
+        logger.exception('health check db failed')
 
     return {
             "status": "ok, backend connected to front",
             "environment": ENVIRONMENT,
             "db": db_status
             }
-
