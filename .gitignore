@@ -5,7 +5,7 @@ __pycache__/
 
 # C extensions
 *.so
-
+*.test.py
 # CLAP Model Checkpoint
 music_audioset_epoch_15_esc_90.14.pt
 
