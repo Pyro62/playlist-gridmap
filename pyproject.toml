@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.12,<3.13"
 # Base: shared code (config, database, models) + the API. Installed everywhere.
 dependencies = [
+    "alembic==1.18.5",
     "asyncpg==0.31.0",
     "fastapi==0.139.0",
     "numpy>=1.26,<2.0",
@@ -21,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Embed worker (embed_system/query.py) only: `uv sync --extra worker`
+# Embed worker (embed_system/worker.py) only: `uv sync --extra worker`
 worker = [
     "laion-clap==1.1.7",
     "spotifyscraper[media]==3.9.2",  # preview download support

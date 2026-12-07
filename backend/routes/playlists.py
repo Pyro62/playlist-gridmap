@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 import asyncio
 import logging
 import numpy as np
-from embed_system.projection import project
+from projection import project
 logger = logging.getLogger(__name__)
 
 from config import DATABASE_URL
