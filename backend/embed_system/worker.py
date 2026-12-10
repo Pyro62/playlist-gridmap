@@ -13,11 +13,13 @@ from config import setup_logging
 import logging
 import signal
 import sys
+from config import SQS_QUEUE_URL
+from sqs import client, receive_messages, delete_messages, message_unpacker
 
 logger = logging.getLogger(__name__)
 MAX_CLAIM_FAILURES = 8
 MAX_ATTEMPTS = 2  # claims per track before it's dead-lettered (attempts is incremented at claim time)
-BATCH_LIMIT = 20
+BATCH_LIMIT = 20  # default for claim_jobs; the SQS loop claims one track per message
 model = None
 def load_model():
     global model
@@ -112,25 +114,6 @@ async def record_preview_failure(track):
             logger.exception(f"failed to record failure for {track.isrc}: {e}")
             await db.rollback()  # track stays in_progress; reclaimed once the claim goes stale
 
-async def release_claims(tracks):
-    """Shutdown: hand unprocessed claims back as pending and refund the attempt they never used."""
-    if not tracks:
-        return
-    async with SessionLocal() as db:
-        try:
-            released = 0
-            for track in tracks:
-                result = await db.execute(
-                    update(Track).where(owned(track))
-                    .values(embed_status=EmbedStatus.PENDING, claimed_at=None, attempts=Track.attempts - 1)
-                )
-                released += result.rowcount
-            await db.commit()
-            logger.info(f"released {released} unprocessed claims")
-        except Exception as e:
-            logger.exception(f"failed to release claims: {e}")  # they'll be reclaimed once stale
-            await db.rollback()
-
 async def download_preview(uri: str, dest: str):
         try:
             async with AsyncSpotifyClient() as client:
@@ -167,15 +150,76 @@ async def catalog_preview_embeds(vectors):
                 .values(embed_status=EmbedStatus.COMPLETED, claimed_at=None)
             )
             await db.commit()
+            return True
         except Exception as e:
             logger.exception(f'Failed to push embedded previews {e}')
             await db.rollback()
+            return False
+
+async def nothing_left_to_do(uri):
+    async with SessionLocal() as db:
+        status = await db.scalar(select(Track.embed_status).where(Track.isrc == uri))
+    return status in (None, EmbedStatus.COMPLETED, EmbedStatus.FAILED)
 
 
 
+def return_messages(messages):
+    """Shutdown: make unprocessed messages visible again now, instead of after the visibility timeout."""
+    if messages:
+        client().change_message_visibility_batch(QueueUrl=SQS_QUEUE_URL, Entries=[
+            {"Id": str(i), "ReceiptHandle": m["ReceiptHandle"], "VisibilityTimeout": 0}
+            for i, m in enumerate(messages)])
 
-max_sleep = 10
-sleep_time = 2
+
+async def handle_batch(messages, model, stop):
+    """Process up to 10 SQS messages. A message is deleted only when the DB says there is nothing left to do for it."""
+    finished = []   # messages to delete: embedded and saved, duplicates, or junk
+    embedded = []   # (message, vector row) waiting for one DB write
+    for i, msg in enumerate(messages):
+        if stop.is_set():
+            # not claimed yet, so nothing to release in the DB; just hand the messages back
+            await asyncio.to_thread(return_messages, messages[i:])
+            break
+        try:
+            uri = message_unpacker(msg["Body"])["uri"]
+        except (ValueError, KeyError):
+            # no DLQ: a message we can never read would otherwise come back every visibility timeout, forever
+            logger.error(f"malformed message, deleting: {msg['Body'][:200]}")
+            finished.append(msg)
+            continue
+
+        async with SessionLocal() as db:
+            claimed = await claim_jobs(db, limit=1, uris=[uri])
+        if not claimed:
+            if await nothing_left_to_do(uri):
+                finished.append(msg)   # duplicate or already done/failed: consume it
+            # else: in_progress under another worker; leave it, it comes back after the timeout
+            continue
+
+        preview = claimed[0]
+        if preview.attempts > MAX_ATTEMPTS:
+            # poison: claimed past the limit without ever reaching a failure handler (crashed the worker); don't try again
+            logger.warning(f"{preview.isrc} exceeded {MAX_ATTEMPTS} attempts without completing, dead-lettering")
+            await record_preview_failure(preview)   # marks failed; the next delivery of this message gets deleted
+            continue
+        # per-track temp dir: OS temp folder locally, /tmp in the container; deleted on exit even if embedding fails
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_dir:
+            filepath = await download_preview(preview.isrc, tmp_dir)
+            vector = await asyncio.to_thread(embed_track, filepath, model) if filepath else None
+
+        if vector is not None:
+            embedded.append((msg, {'isrc': preview.isrc, 'embedding': vector}))
+        else:
+            # back to pending (or failed at the limit). Message is NOT deleted: SQS redelivers it after
+            # the visibility timeout, and that redelivery is the retry.
+            await record_preview_failure(preview)
+
+    if embedded and await catalog_preview_embeds([row for _, row in embedded]):
+        finished += [msg for msg, _ in embedded]   # delete only after the vectors are committed
+        logger.info(f'Embedded and pushed {len(embedded)} previews')
+    await asyncio.to_thread(delete_messages, finished)
+
+
 async def main():
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -190,68 +234,36 @@ async def main():
             loop.add_signal_handler(sig, request_stop)
         except NotImplementedError:
             signal.signal(sig, lambda *_: loop.call_soon_threadsafe(request_stop))
-    global sleep_time
     model = load_model()
-    claimFailures = 0
+    failures = 0
     fatal = False
     while not stop.is_set():
-        previewVectors = []
         try:
-            async with SessionLocal() as db:
-                previewUnembeddeds = await claim_jobs(db)
-            claimFailures = 0
+            # long poll: waits up to 20 s for work, so no sleep/backoff is needed when the queue is empty
+            messages = await asyncio.to_thread(receive_messages)
+            if messages:
+                if stop.is_set():  # a signal arrived while we were waiting
+                    await asyncio.to_thread(return_messages, messages)
+                    break
+                logger.debug(f'received {len(messages)} messages, processing')
+                await handle_batch(messages, model, stop)
+            failures = 0
         except Exception:
-            claimFailures+=1
-            logger.exception(f"claim failed ({claimFailures}/{MAX_CLAIM_FAILURES})")
-            if claimFailures >= MAX_CLAIM_FAILURES:
-                logger.critical("Database unreachable, exiting")
+            # SQS or DB unreachable. Undeleted messages come back after the visibility timeout.
+            failures += 1
+            logger.exception(f"receive/claim failed ({failures}/{MAX_CLAIM_FAILURES})")
+            if failures >= MAX_CLAIM_FAILURES:
+                logger.critical("SQS or database unreachable, exiting")
                 fatal = True
                 break
             try:
-                await asyncio.wait_for(stop.wait(), timeout=min(2 ** claimFailures, 30))
+                await asyncio.wait_for(stop.wait(), timeout=min(2 ** failures, 30))
             except asyncio.TimeoutError:
                 pass
-            continue
-        if not previewUnembeddeds:
-            logger.debug('pulled no unembeddeds, sleeping.')
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=sleep_time)
-            except asyncio.TimeoutError:
-                pass
-            sleep_time = min(sleep_time * 2, max_sleep) # if theres no work, sleep longer every check
-            continue
-
-        sleep_time = 2
-        logger.debug('pulled previews, processing')
-        for i, preview in enumerate(previewUnembeddeds):
-            if stop.is_set():
-                await release_claims(previewUnembeddeds[i:])
-                break
-            if preview.attempts > MAX_ATTEMPTS:
-                # poison: claimed past the limit without ever reaching a failure handler (crashed the worker); don't try again
-                logger.warning(f"{preview.isrc} exceeded {MAX_ATTEMPTS} attempts without completing, dead-lettering")
-                await record_preview_failure(preview)
-                continue
-            # per-track temp dir: OS temp folder locally, /tmp in the container; deleted on exit even if embedding fails
-            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_dir:
-                filepath = await download_preview(preview.isrc, tmp_dir)
-                vector = await asyncio.to_thread(embed_track, filepath, model) if filepath else None
-
-            if vector is not None:
-                previewVectors.append({
-                    'isrc': preview.isrc,
-                    'embedding': vector
-                })
-            else: # no file or embed failed, handle deadletter
-                await record_preview_failure(preview)
-
-        if previewVectors:
-            await catalog_preview_embeds(previewVectors)
-            logger.info(f'Embedded and pushed {len(previewVectors)} previews')
     logger.info('Shutting down, closing db connections')
     await engine.dispose()
     if fatal:
-        logger.error("Worker exited after repeated claim failures")
+        logger.error("Worker exited after repeated receive/claim failures")
         return 1
     logger.info("Worker stopped cleanly")
     return 0

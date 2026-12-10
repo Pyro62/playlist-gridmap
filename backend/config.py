@@ -8,6 +8,9 @@ BASE_DIR = Path(__file__).resolve().parent
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 DATABASE_URL = os.getenv("DATABASE_URL")
+AWS_REGION = os.getenv('AWS_REGION')
+SQS_QUEUE_URL = os.getenv('SQS_QUEUE_URL')
+AWS_PROFILE = os.getenv('AWS_PROFILE')
 
 CLAP_CHECKPOINT = os.getenv("CLAP_CHECKPOINT", str(BASE_DIR / "music_audioset_epoch_15_esc_90.14.pt"))
 if not DATABASE_URL:

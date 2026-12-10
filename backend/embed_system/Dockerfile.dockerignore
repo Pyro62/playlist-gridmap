@@ -10,6 +10,7 @@
 !backend/models.py
 !backend/music_audioset_epoch_15_esc_90.14.pt
 !backend/embed_system/
+!backend/sqs.py
 backend/embed_system/__pycache__
 backend/embed_system/*.test.py
 backend/embed_system/Dockerfile*

@@ -38,7 +38,7 @@ COPY backend/music_audioset_epoch_15_esc_90.14.pt /models/clap.pt
 ENV CLAP_CHECKPOINT=/models/clap.pt
 
 # 4) code: only what the worker imports (no API routes, no projection)
-COPY backend/config.py backend/database.py backend/models.py backend/
+COPY backend/config.py backend/database.py backend/models.py backend/sqs.py backend/ 
 COPY backend/embed_system/ backend/embed_system/
 
 USER worker
