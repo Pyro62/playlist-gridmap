@@ -1,14 +1,130 @@
-/* Page-level light/dark so the app shell matches the map's tokens (form controls follow color-scheme) */
+/* Minimal monospace look (after typings.gg): flat panels, no borders, lowercase labels.
+   All colours live here as tokens; map.css and server-status.css only use the variables. */
 :root {
   color-scheme: light;
-  background: #f9f9f9;
-  color: #191919;
+  --bg: #fafafa;
+  --panel: #eaeaea;
+  --btn: #d4d4d4;
+  --text: #1a1a1a;
+  --muted: #666666;
+  --accent: #8a4fd0;
+  --dot-muted: #c4c4c4;
+  --ok: #4f9a1c;
+  --warn: #c98400;
+  --error: #c6262e;
+
+  --mono: "Roboto Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 15px/1.6 var(--mono);
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    background: #0b0b0b;
-    color: #efefef;
+    --bg: #1a1a1a;
+    --panel: #2a2a2a;
+    --btn: #3a3a3a;
+    --text: #fafafa;
+    --muted: #9a9a9a;
+    --accent: #b88cf2;
+    --dot-muted: #4a4a4a;
+    --ok: #7cc94a;
+    --warn: #e0a030;
+    --error: #ff6b6b;
   }
 }
+
 body { margin: 0; }
+
+/* shared control style: borderless, flat, inherits the mono font */
+button, input, select {
+  font: inherit;
+  color: inherit;
+  border: none;
+  border-radius: 0.2rem;
+}
+button {
+  background: var(--btn);
+  padding: 0.4rem 1rem;
+  cursor: pointer;
+  transition: box-shadow 0.15s;
+}
+button:hover:not(:disabled) { box-shadow: inset 0 0 0 100px rgba(127, 127, 127, 0.15); }
+button:disabled { cursor: default; opacity: 0.55; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: inherit; }
+
+/* page: header / main / footer, centred column like typings */
+.app {
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 1rem;
+}
+.brand {
+  margin: 1.2rem 0 0;
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 2rem;
+}
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 60rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 12vh;
+}
+.app.has-map .main { margin-top: 2rem; }
+
+.search {
+  width: 100%;
+  max-width: 40rem;
+  box-sizing: border-box;
+  display: flex;
+  gap: 0.7rem;
+  padding: 1.4rem 1rem;
+  background: var(--panel);
+  border-radius: 0.4rem;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 1rem;
+  background: var(--bg);
+}
+.search input::placeholder { color: var(--muted); }
+
+.hint, .status {
+  width: 100%;
+  max-width: 40rem;
+  margin: 0.8rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.status.error { color: var(--error); }
+.status.busy::after { content: ""; animation: dots 1.2s steps(4) infinite; }
+@keyframes dots {
+  0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; }
+}
+@media (prefers-reduced-motion: reduce) { .status.busy::after { animation: none; } }
+
+.footer {
+  display: flex;
+  gap: 0.5rem;
+  margin: 2rem 0 1.2rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.footer a { text-decoration: none; }
+.footer a:hover { color: var(--text); }
+
+@media (max-width: 520px) {
+  .search { flex-wrap: wrap; padding: 1rem 0.8rem; }
+  .search input { flex-basis: 100%; }
+  .search button { flex: 1; }
+}

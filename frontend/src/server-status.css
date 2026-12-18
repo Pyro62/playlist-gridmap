@@ -1,0 +1,31 @@
+/* quiet corner readout: plain text, no box; colours come from App.css tokens */
+.srv {
+  position: fixed;
+  top: 1.2rem;
+  left: 1.2rem;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.srv-row { display: flex; align-items: center; gap: 0.45rem; color: var(--text); }
+.srv-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); }
+.srv-online { background: var(--ok); }
+.srv-degraded { background: var(--warn); }
+.srv-asleep { background: var(--error); }
+.srv-checking,
+.srv-waking { background: var(--warn); animation: srv-pulse 1.2s ease-in-out infinite; }
+@keyframes srv-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) {
+  .srv-checking, .srv-waking { animation: none; }
+}
+.srv button { font-size: 0.75rem; padding: 0.15rem 0.6rem; background: var(--panel); }
+
+/* narrow screens: sit in the flow above the title instead of overlapping it */
+@media (max-width: 900px) {
+  .srv { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
+}

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './map.css'
 
 // SVG coordinate space: fixed width, height chosen from the data's shape. PAD keeps edge dots (and covers) visible.
@@ -31,6 +31,8 @@ const spotifyUrl = (uri) => `https://open.spotify.com/track/${uri.split(':').pop
 
 export default function MapView({ data }) {
   const svgRef = useRef(null)
+  // svg units per screen pixel, so dots and covers keep the same on-screen size however wide the map is drawn
+  const [unit, setUnit] = useState(1)
   const [hovered, setHovered] = useState(null) // index into points
   const [highlight, setHighlight] = useState('') // artist name, '' = none
   const [covers, setCovers] = useState(false)
@@ -52,9 +54,21 @@ export default function MapView({ data }) {
     return idx.sort((a, b) => (points[a].artist === highlight) - (points[b].artist === highlight))
   }, [points, highlight])
 
-  const onPointerMove = (e) => {
+  useEffect(() => {
     const svg = svgRef.current
     if (!svg) return
+    const ro = new ResizeObserver(([entry]) => {
+      const w = entry.contentRect.width
+      if (w > 0) setUnit(W / w)
+    })
+    ro.observe(svg)
+    return () => ro.disconnect()
+  }, [showList])
+
+  // index of the point nearest the pointer, within HIT_PX screen pixels, or null
+  const nearestPoint = (e) => {
+    const svg = svgRef.current
+    if (!svg) return null
     const rect = svg.getBoundingClientRect()
     const scale = W / rect.width // svg units per screen pixel
     const mx = (e.clientX - rect.left) * scale
@@ -65,8 +79,25 @@ export default function MapView({ data }) {
       const d = (p.sx - mx) ** 2 + (p.sy - my) ** 2
       if (d < bestD) { bestD = d; best = i }
     })
-    setHovered(best)
+    return best
   }
+
+  // Mouse: hover shows the tooltip, click opens Spotify.
+  // Touch/pen: there is no hover, so the first tap selects a track (tooltip) and a second tap on it opens Spotify;
+  // tapping empty space clears it. Touch moves are left alone so the page still scrolls over the map.
+  const [pointerType, setPointerType] = useState('mouse')
+  const onPointerDown = (e) => setPointerType(e.pointerType)
+  const onPointerMove = (e) => { if (e.pointerType === 'mouse') setHovered(nearestPoint(e)) }
+  const onPointerLeave = (e) => { if (e.pointerType === 'mouse') setHovered(null) }
+  const onClick = (e) => {
+    const i = nearestPoint(e)
+    if (pointerType === 'mouse' || i === hovered) {
+      if (i != null) window.open(spotifyUrl(points[i].uri), '_blank', 'noreferrer')
+    } else {
+      setHovered(i)
+    }
+  }
+  const isTouch = pointerType !== 'mouse'
 
   const hp = hovered != null ? points[hovered] : null
   // tooltip position as a % of the plot box so it tracks the responsive SVG
@@ -86,24 +117,24 @@ export default function MapView({ data }) {
           <p className="viz-sub">
             {data.embedded} of {data.total_tracks} tracks mapped
             {data.missing > 0 && ` · ${data.missing} still processing or without a preview`}
-            {data.method && data.method !== 'trivial' && ` · ${data.method.toUpperCase()}`}
+            {data.method && data.method !== 'trivial' && ` · ${data.method}`}
           </p>
         </div>
         <div className="viz-controls">
           <label>
-            Highlight{' '}
+            highlight
             <select value={highlight} onChange={(e) => setHighlight(e.target.value)}>
-              <option value="">None</option>
+              <option value="">none</option>
               {artists.map(([name, n]) => (
                 <option key={name} value={name}>{name} ({n})</option>
               ))}
             </select>
           </label>
           <label>
-            <input type="checkbox" checked={covers} onChange={(e) => setCovers(e.target.checked)} /> Covers
+            <input type="checkbox" checked={covers} onChange={(e) => setCovers(e.target.checked)} /> covers
           </label>
           <button type="button" onClick={() => setShowList((s) => !s)}>
-            {showList ? 'Show map' : 'Show list'}
+            {showList ? 'show map' : 'show list'}
           </button>
         </div>
       </div>
@@ -111,7 +142,7 @@ export default function MapView({ data }) {
       {highlight && (
         <div className="viz-legend" aria-hidden="true">
           <span><i className="key key-on" /> {highlight}</span>
-          <span><i className="key key-off" /> Other tracks</span>
+          <span><i className="key key-off" /> other tracks</span>
         </div>
       )}
 
@@ -136,9 +167,10 @@ export default function MapView({ data }) {
             viewBox={`0 0 ${W} ${H}`}
             role="img"
             aria-label={`Map of ${points.length} tracks; similar-sounding tracks are placed closer together`}
+            onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerLeave={() => setHovered(null)}
-            onClick={() => hp && window.open(spotifyUrl(hp.uri), '_blank', 'noreferrer')}
+            onPointerLeave={onPointerLeave}
+            onClick={onClick}
             style={{ cursor: hp ? 'pointer' : 'default' }}
           >
             <defs>
@@ -151,7 +183,7 @@ export default function MapView({ data }) {
               const muted = highlight && p.artist !== highlight
               const cls = `dot${muted ? ' muted' : ''}${i === hovered ? ' active' : ''}`
               if (covers && p.image_url) {
-                const s = i === hovered ? 44 : 30
+                const s = (i === hovered ? 40 : 27) * Math.min(unit, 1.6) // covers shrink a little on phones
                 return (
                   <image
                     key={p.uri}
@@ -165,7 +197,7 @@ export default function MapView({ data }) {
                   />
                 )
               }
-              return <circle key={p.uri} className={cls} cx={p.sx} cy={p.sy} r={i === hovered ? 8 : 5} />
+              return <circle key={p.uri} className={cls} cx={p.sx} cy={p.sy} r={(i === hovered ? 7 : 4.5) * unit} strokeWidth={1.8 * unit} />
             })}
           </svg>
 
@@ -175,13 +207,13 @@ export default function MapView({ data }) {
               <div>
                 <strong>{hp.title}</strong>
                 <span>{hp.artist}</span>
-                <em>Click to open in Spotify</em>
+                <em>{isTouch ? 'tap again to open in spotify' : 'click to open in spotify'}</em>
               </div>
             </div>
           )}
         </div>
       )}
-      <p className="viz-note">Closer together means more similar-sounding. The axes themselves have no meaning.</p>
+      <p className="viz-note">closer together = more similar-sounding. the axes themselves mean nothing.</p>
     </div>
   )
 }
